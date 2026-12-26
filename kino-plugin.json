@@ -1,6 +1,6 @@
 {
   "id": "pelisplay",
-  "name": "Pelisplay",
+  "name": "PlayPelis",
   "version": "1.0.1",
   "apiVersion": 13,
   "entry": "plugin.js",
