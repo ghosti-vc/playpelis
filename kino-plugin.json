@@ -1,8 +1,9 @@
 {
   "id": "pelisplay",
   "name": "Pelisplay",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 13,
+  "entry": "plugin.js",
   "author": "ghosti-vc",
   "description": "Películas, series y anime en español latino.",
   "capabilities": ["search", "home", "browse", "episodes", "resolve", "byteSource"],
