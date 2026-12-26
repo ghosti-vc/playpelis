@@ -267,20 +267,37 @@ export async function resolve(ref) {
   }));
   const hls = j && j.stream && j.stream.hls;
   if (!hls) throw kino.error("unavailable", "sin hls");
-  const body = rewrite((await get(hls, target)).text(), hls);
-  const buf = new TextEncoder().encode(body);
-  const h = "h" + (++seq);
-  cache.set(h, buf);
+  const origin = "https://" + host;
+  const variantes = [
+    { Referer: target },
+    { Referer: target, Origin: origin },
+    { Referer: origin + "/", Origin: origin },
+    { Origin: origin }
+  ];
+  let bueno = null;
+  let ultimo = 0;
+  for (const v of variantes) {
+    let rr;
+    try {
+      rr = await kino.fetch(hls, { headers: Object.assign({ "User-Agent": UA }, v), timeoutMs: 20000 });
+    } catch (e) {
+      kino.log("manifiesto " + Object.keys(v).join("+") + " error " + String((e && e.message) || e));
+      continue;
+    }
+    const t = rr.text();
+    ultimo = rr.status;
+    kino.log("manifiesto " + Object.keys(v).join("+") + " status=" + rr.status + " ini=" + String(t).replace(/\s+/g, " ").slice(0, 70));
+    if (rr.status === 200 && String(t).indexOf("#EXTM3U") >= 0) { bueno = v; break; }
+  }
+  kino.log("hls " + hls.slice(0, 140));
+  if (!bueno) throw kino.error("unavailable", "El servidor rechazó el video (" + ultimo + ")");
   return {
-    source: "plugin",
-    handle: h,
-    size: buf.length,
-    mime: "application/vnd.apple.mpegurl",
     url: hls,
-    signing: "request",
-    signContext: target,
+    mime: "application/vnd.apple.mpegurl",
     label: "VidHigh",
-    headers: { Referer: target, "User-Agent": UA }
+    headers: { "User-Agent": UA },
+    signing: "request",
+    signContext: JSON.stringify(bueno)
   };
 }
 
@@ -293,7 +310,9 @@ export async function read(arg) {
 }
 
 export async function sign(request) {
-  return { headers: { Referer: request.context, "User-Agent": UA } };
+  let h = {};
+  try { h = JSON.parse(request.context || "{}"); } catch (e) { h = {}; }
+  return { headers: Object.assign({ "User-Agent": UA }, h) };
 }
 
 export async function categories() {
