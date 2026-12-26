@@ -1,14 +1,31 @@
 {
   "id": "pelisplay",
-  "name": "PlayPelis",
-  "version": "1.0.1",
+  "name": "Pelisplay",
+  "version": "1.0.2",
   "apiVersion": 13,
   "entry": "plugin.js",
   "author": "ghosti-vc",
   "description": "Películas, series y anime en español latino.",
-  "capabilities": ["search", "home", "browse", "episodes", "resolve", "byteSource"],
-  "hosts": ["pelismart.mov", "pelismart.pro", "vidhigh-player.com", "voe.sx", "hglink.to", "image.tmdb.org"],
+  "capabilities": [
+    "search",
+    "home",
+    "browse",
+    "episodes",
+    "resolve",
+    "byteSource"
+  ],
+  "hosts": [
+    "pelismart.mov",
+    "pelismart.pro",
+    "vidhigh-player.com",
+    "voe.sx",
+    "hglink.to",
+    "image.tmdb.org"
+  ],
   "streamHosts": "any",
   "fetchHosts": "any",
-  "categories": ["movies", "series"]
+  "categories": [
+    "movies",
+    "series"
+  ]
 }
