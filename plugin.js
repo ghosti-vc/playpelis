@@ -305,14 +305,25 @@ async function viaVidhigh(target) {
 }
 
 // Otros servidores: busca un .m3u8 o .mp4 directo en la página del enlace.
-async function viaGenerico(link) {
+async function viaGenerico(link, hop) {
+  hop = hop || 0;
   const r = await get(link, BASE + "/");
   const h = String(r.text() || "").replace(/\\\//g, "/");
   const m = h.match(/https?:\/\/[^"'\s<>\\)]+\.(?:m3u8|mp4)(?:\?[^"'\s<>\\)]*)?/i);
   kino.log("genérico " + hostOf(link) + " status=" + r.status + " bytes=" + h.length + " medio=" + (m ? m[0].slice(0, 100) : "-"));
-  if (!m) return null;
-  const mp4 = /\.mp4/i.test(m[0]);
-  return { url: m[0], mime: mp4 ? "video/mp4" : "application/vnd.apple.mpegurl", headers: { "User-Agent": UA, Referer: link }, label: "Servidor" };
+  if (m) {
+    const mp4 = /\.mp4/i.test(m[0]);
+    return { url: m[0], mime: mp4 ? "video/mp4" : "application/vnd.apple.mpegurl", headers: { "User-Agent": UA, Referer: link }, label: "Servidor" };
+  }
+  if (h.length < 3000) kino.log("pagina corta: " + h.replace(/\s+/g, " ").slice(0, 700));
+  if (hop < 2) {
+    const rd = h.match(/(?:location(?:\.href)?\s*=\s*|location\.replace\(\s*|url=)["']?(https?:\/\/[^"'\s<>)]+)/i);
+    if (rd && rd[1] !== link) {
+      kino.log("redirección -> " + rd[1].slice(0, 120));
+      return viaGenerico(rd[1], hop + 1);
+    }
+  }
+  return null;
 }
 
 export async function resolve(ref) {
