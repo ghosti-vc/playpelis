@@ -237,15 +237,11 @@ function rewrite(text, base) {
   }).join("\n");
 }
 
-export async function resolve(ref) {
-  const page = await vidUrl(ref);
-  if (!page) throw kino.error("not_found", "sin servidor");
-  const html = (await get(page, BASE + "/")).text();
-  const links = decryptLinks(html);
-  const target = links.find(function (u) {
-    return /vidhigh/i.test(u) && u.indexOf("/download/") < 0;
-  });
-  if (!target) throw kino.error("unavailable", "sin servidor util");
+function hostOf(u) {
+  try { const x = new URL(u); return x.host + "/" + (x.pathname.split("/").filter(Boolean)[0] || ""); } catch (e) { return "?"; }
+}
+
+async function viaVidhigh(target) {
   const u = new URL(target);
   const host = u.host;
   const slug = u.pathname.split("/").filter(Boolean).pop();
@@ -257,8 +253,13 @@ export async function resolve(ref) {
     outputEncoding: "hex"
   });
   const tr = await get("https://" + host + "/api/stream/tracking?c=" + c + "&transport=body", target);
-  const xt = tr.headers["x-tracking"];
-  if (!xt) throw kino.error("unavailable", "sin pista");
+  let xt = tr.headers["x-tracking"] || tr.headers["X-Tracking"];
+  const cuerpo = String(tr.text() || "");
+  if (!xt && /^[0-9a-f]{32,}$/i.test(cuerpo.trim())) xt = cuerpo.trim();
+  if (!xt) {
+    kino.log("sin pista: " + host + " status=" + tr.status + " cabeceras=" + Object.keys(tr.headers || {}).join(",") + " cuerpo=" + cuerpo.replace(/\s+/g, " ").slice(0, 160));
+    return null;
+  }
   const j = JSON.parse(kino.crypto.decrypt("aes-128-cbc", {
     key: KEYH, keyEncoding: "hex",
     iv: iv, ivEncoding: "hex",
@@ -266,7 +267,10 @@ export async function resolve(ref) {
     outputEncoding: "utf8"
   }));
   const hls = j && j.stream && j.stream.hls;
-  if (!hls) throw kino.error("unavailable", "sin hls");
+  if (!hls) {
+    kino.log("sin hls: " + host + " claves=" + Object.keys(j || {}).join(",") + " stream=" + JSON.stringify((j && j.stream) || {}).slice(0, 200));
+    return null;
+  }
   const origin = "https://" + host;
   const variantes = [
     { Referer: target },
@@ -289,8 +293,7 @@ export async function resolve(ref) {
     kino.log("manifiesto " + Object.keys(v).join("+") + " status=" + rr.status + " ini=" + String(t).replace(/\s+/g, " ").slice(0, 70));
     if (rr.status === 200 && String(t).indexOf("#EXTM3U") >= 0) { bueno = v; break; }
   }
-  kino.log("hls " + hls.slice(0, 140));
-  if (!bueno) throw kino.error("unavailable", "El servidor rechazó el video (" + ultimo + ")");
+  if (!bueno) { kino.log("manifiesto rechazado " + ultimo); return null; }
   return {
     url: hls,
     mime: "application/vnd.apple.mpegurl",
@@ -299,6 +302,45 @@ export async function resolve(ref) {
     signing: "request",
     signContext: JSON.stringify(bueno)
   };
+}
+
+// Otros servidores: busca un .m3u8 o .mp4 directo en la página del enlace.
+async function viaGenerico(link) {
+  const r = await get(link, BASE + "/");
+  const h = String(r.text() || "").replace(/\\\//g, "/");
+  const m = h.match(/https?:\/\/[^"'\s<>\\)]+\.(?:m3u8|mp4)(?:\?[^"'\s<>\\)]*)?/i);
+  kino.log("genérico " + hostOf(link) + " status=" + r.status + " bytes=" + h.length + " medio=" + (m ? m[0].slice(0, 100) : "-"));
+  if (!m) return null;
+  const mp4 = /\.mp4/i.test(m[0]);
+  return { url: m[0], mime: mp4 ? "video/mp4" : "application/vnd.apple.mpegurl", headers: { "User-Agent": UA, Referer: link }, label: "Servidor" };
+}
+
+export async function resolve(ref) {
+  const page = await vidUrl(ref);
+  if (!page) throw kino.error("not_found", "sin servidor");
+  const html = (await get(page, BASE + "/")).text();
+  const links = decryptLinks(html);
+  kino.log("enlaces=" + links.length + ": " + links.map(hostOf).join(", ").slice(0, 400));
+  if (!links.length) kino.log("sin enlaces: reto=" + /LINK_CHALLENGE/.test(html) + " bytes=" + html.length + " pagina=" + page.slice(0, 100));
+  const vh = links.filter(function (u) { return /vidhigh/i.test(u) && u.indexOf("/download/") < 0; });
+  for (const t of vh) {
+    try {
+      const r = await viaVidhigh(t);
+      if (r) return r;
+    } catch (e) {
+      kino.log("vidhigh falló: " + String((e && (e.message || e.code)) || e));
+    }
+  }
+  for (const t of links) {
+    if (vh.indexOf(t) >= 0 || t.indexOf("/download/") >= 0) continue;
+    try {
+      const r = await viaGenerico(t);
+      if (r) return r;
+    } catch (e) {
+      kino.log("genérico falló " + hostOf(t) + ": " + String((e && (e.message || e.code)) || e));
+    }
+  }
+  throw kino.error("unavailable", "Este título no tiene un servidor que Kino pueda abrir");
 }
 
 export async function read(arg) {
